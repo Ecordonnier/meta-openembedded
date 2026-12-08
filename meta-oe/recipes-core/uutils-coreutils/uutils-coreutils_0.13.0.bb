@@ -5,10 +5,12 @@ HOMEPAGE = "https://github.com/uutils/coreutils"
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://LICENSE;md5=e74349878141b240070458d414ab3b64"
 
-inherit cargo cargo-update-recipe-crates
+inherit ptest-cargo cargo-update-recipe-crates
 
 SRC_URI = " \
     git://github.com/uutils/coreutils.git;protocol=https;branch=main;tag=${PV} \
+    file://0001-tests-don-t-embed-CARGO_TARGET_TMPDIR-at-compile-time.patch \
+    file://run-ptest \
 "
 
 SRCREV = "07b76df463390fd56856725201ae52df5df0a063"
@@ -82,11 +84,25 @@ do_configure:prepend() {
     rm -f ${S}/.cargo/config.toml
 }
 
-do_compile:prepend() {
-    export LIBSTDBUF_DIR="${libdir}/coreutils"
-}
+export LIBSTDBUF_DIR = "${libdir}/coreutils"
 
 do_install:append() {
     mkdir -p ${D}${libdir}/coreutils
     install -m 0755 ${B}/target/${CARGO_TARGET_SUBDIR}/libstdbuf.so ${D}${libdir}/coreutils/libstdbuf.so
 }
+
+# ptest-runner provides the ptest user that run-ptest switches to; util-linux
+# provides setpriv
+RDEPENDS:${PN}-ptest += "e2fsprogs gzip tzdata ptest-runner util-linux"
+RDEPENDS:${PN}-ptest:append:libc-musl = " binutils"
+
+do_install_ptest() {
+    install -d ${D}${PTEST_PATH}/tests
+    cp -R --no-preserve=ownership ${S}/tests/fixtures ${D}${PTEST_PATH}/tests/
+
+    # uutests looks beside the test executable for coreutils, and the stdbuf
+    # search-order test looks in its deps subdirectory for libstdbuf.so.
+    ln -s ${bindir}/coreutils ${D}${PTEST_PATH}/coreutils
+    ln -s ${libdir}/coreutils ${D}${PTEST_PATH}/deps
+}
+
